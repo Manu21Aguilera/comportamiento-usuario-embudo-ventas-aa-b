@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 import statsmodels.api as sm
+from statsmodels.stats.proportion import proportions_ztest
 
 
 # ------------------------------------------------------------------------------------------
@@ -203,4 +204,99 @@ print(f'Porcentaje de usuarios que completan el embudo: {porcentaje_completado:.
 
 
 
+# Paso 5. Estudiar los resultados del experimento. 
 
+# ¿Cuántos usuarios hay en cada grupo?
+# Contar el número de usuarios únicos en cada grupo
+usuarios_por_grupo = df_logs_exp_filtrado.groupby('exp_id')['device_id_hash'].nunique().reset_index()
+# Renombrar las columnas
+usuarios_por_grupo.rename(columns={'device_id_hash': 'usuarios_unicos', 'exp_id': 'grupos'}, inplace=True)
+# Mostrar el número de usuarios únicos en cada grupo
+print(usuarios_por_grupo)
+
+# Extraer el valor de usuario unicos de cada grupo en un nuevo df
+usuarios_246 = usuarios_por_grupo[usuarios_por_grupo['grupos'] == 246]['usuarios_unicos'].values[0]
+usuarios_247 = usuarios_por_grupo[usuarios_por_grupo['grupos'] == 247]['usuarios_unicos'].values[0]
+usuarios_248 = usuarios_por_grupo[usuarios_por_grupo['grupos'] == 248]['usuarios_unicos'].values[0]
+
+# Obtener los usuarios que hicieron al menos un pago con grupo 
+usuarios_pago = df_logs_exp_filtrado[df_logs_exp_filtrado['event_name'] == 'PaymentScreenSuccessful'].groupby('exp_id')['device_id_hash'].nunique().reset_index()
+# Renombrar las columnas
+usuarios_pago.rename(columns={'device_id_hash': 'usuarios_pago', 'exp_id': 'grupos'}, inplace=True)
+# Extraer el valor de usuarios con pago de cada grupo 
+usuarios_246_pago = usuarios_pago[usuarios_pago['grupos'] == 246]['usuarios_pago'].values[0]
+usuarios_247_pago = usuarios_pago[usuarios_pago['grupos'] == 247]['usuarios_pago'].values[0]
+usuarios_248_pago = usuarios_pago[usuarios_pago['grupos'] == 248]['usuarios_pago'].values[0]
+
+# Realizar prueba Z 
+alpha = 0.05
+purchases = [usuarios_246_pago, usuarios_247_pago]
+leads = [usuarios_246, usuarios_247]
+
+# Realizar la prueba Z
+stat, p_value = proportions_ztest(purchases, leads)
+
+print(f"Valor p: {p_value}")
+if (p_value < alpha):
+    print("Rechazar la hipótesis nula: hay una diferencia significativa entre las proporciones")
+else:
+    print("No se pudo rechazar la hipótesis nula: no hay razón para pensar que las proporciones son diferentes")
+
+## pregunta 4
+
+def comparar_evento(df, evento, grupo1, grupo2, evento_col='event_name', usuario_col='device_id_hash', grupo_col='exp_id'):
+    usuarios_grupo1 = set(df[df[grupo_col] == grupo1][usuario_col].unique())
+    usuarios_grupo2 = set(df[df[grupo_col] == grupo2][usuario_col].unique())
+
+    usuarios_evento_grupo1 = set(df[(df[grupo_col] == grupo1) & (df[evento_col] == evento)][usuario_col].unique())
+    usuarios_evento_grupo2 = set(df[(df[grupo_col] == grupo2) & (df[evento_col] == evento)][usuario_col].unique())
+
+    count1 = len(usuarios_evento_grupo1)
+    count2 = len(usuarios_evento_grupo2)
+    nobs1 = len(usuarios_grupo1)
+    nobs2 = len(usuarios_grupo2)
+
+    prop1 = count1 / nobs1 if nobs1 > 0 else 0
+    prop2 = count2 / nobs2 if nobs2 > 0 else 0
+
+    stat, p_value = proportions_ztest([count1, count2], [nobs1, nobs2])
+
+    return {
+        'evento': evento,
+        'usuarios_grupo1': nobs1,
+        'usuarios_grupo2': nobs2,
+        'realizaron_evento_1': count1,
+        'realizaron_evento_2': count2,
+        'proporcion_1': prop1,
+        'proporcion_2': prop2,
+        'z': stat,
+        'p_value': p_value
+    }
+
+# Obtener todos los eventos únicos
+eventos_unicos = df_logs_exp_filtrado['event_name'].unique()
+
+# Aplicar la función a cada evento
+comparaciones = [comparar_evento(df_logs_exp_filtrado, e, 246, 247) for e in eventos_unicos]
+
+# Convertir en DataFrame y ordenar por p-value
+resultado_comparaciones = pd.DataFrame(comparaciones).sort_values(by='p_value')
+
+# Mostrar resultado
+print(resultado_comparaciones)
+
+
+
+## pregunta5
+
+comparacion_248_vs_246 = [comparar_evento(df_logs_exp_filtrado, e, 246, 248) for e in eventos_unicos]
+comparacion_248_vs_247 = [comparar_evento(df_logs_exp_filtrado, e, 247, 248) for e in eventos_unicos]
+
+resultado_comparaciones_248_246 = pd.DataFrame(comparacion_248_vs_246).sort_values(by='p_value')
+# Cambiar el nombre de todas las columnas.  
+resultado_comparaciones_248_246.rename(columns={'usuarios_grupo1': 'usuarios_246', 'usuarios_grupo2': 'usuarios_248', 'realizaron_evento_1': 'realizaron_evento_246', 'realizaron_evento_2': 'realizaron_evento_248', 'proporcion_1': 'proporcion_246', 'proporcion_2': 'proporcion_248'}, inplace=True)
+resultado_comparaciones_248_247 = pd.DataFrame(comparacion_248_vs_247).sort_values(by='p_value')
+# Cambiar el nombre de todas las columnas.
+resultado_comparaciones_248_247.rename(columns={'usuarios_grupo1': 'usuarios_247', 'usuarios_grupo2': 'usuarios_248', 'realizaron_evento_1': 'realizaron_evento_247', 'realizaron_evento_2': 'realizaron_evento_248', 'proporcion_1': 'proporcion_247', 'proporcion_2': 'proporcion_248'}, inplace=True)
+print(f'Resultados de grupo 248 vs 246: {resultado_comparaciones_248_246}')
+print(f'Resultados de grupo 248 vs 247: {resultado_comparaciones_248_247}') 
